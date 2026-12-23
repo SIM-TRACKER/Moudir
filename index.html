@@ -3,8 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="robots" content="noindex">
-<title>المدير</title>
+<title>إدارة الأعمال</title>
 <style>
 body{margin:0;padding:14px;background:#0d1328;color:#eef2ff;font-family:sans-serif}
 input,button{font-size:15px;border-radius:8px;border:1px solid #33406b;padding:11px;box-sizing:border-box}
@@ -70,7 +69,7 @@ h2{text-align:center;font-size:30px;margin:24px 0 12px}
 </style>
 </head>
 <body>
-<div id="intro"><div class="pin">📍</div><b>مرحبا بيك</b><span>المدير</span><em>كل أعمالك في مكان واحد</em></div>
+<div id="intro"><div class="pin">📍</div><b>مرحبا بيك</b><span>إدارة الأعمال</span><em>كل أعمالك في مكان واحد</em></div>
 <h2 data-t="title"></h2>
 <button id="mode" type="button" aria-label="theme"></button> <button id="gear">⚙️ <span data-t="settings"></span></button>
 <div id="set" hidden>
@@ -112,7 +111,7 @@ var AUTH="https://identitytoolkit.googleapis.com/v1/accounts:";
 var tok="",ref="",users=[],gone=[],cur=null,screen="login",prev="login",lang="ar",pending=null;
 try{lang=localStorage.getItem("adm_lang")||"ar"}catch(e){}
 var T={
-title:["المدير","Gestion d’affaires","Business management"],
+title:["إدارة الأعمال","Gestion d’affaires","Business management"],
 settings:["الإعدادات","Réglages","Settings"],back:["رجوع","Retour","Back"],lang:["اللغة","Langue","Language"],
 deleted:["المحذوفين","Supprimés","Deleted"],restore:["استرجاع","Restaurer","Restore"],
 adm:["الإيميل","E-mail","Email"],pw:["المودباس","Mot de passe","Password"],login:["دخول","Connexion","Log in"],
@@ -130,7 +129,10 @@ mod:["تعديل","Modifier","Edit"],
 hint:["عمّر الخانتين باش تشد الزر","Remplissez les deux champs pour attraper le bouton","Fill both fields to catch the button"],
 qren:["تجديد من 0 لـ","Remettre à 0 pour","Reset to 0 for"],
 done:["تم","Terminé","Done"],added:["تزاد","Ajouté","Added"],sent:["تصيفط الرابط","Lien envoyé","Link sent"],
-err:["خطأ","Erreur","Error"],no403:["هاد الحساب ماشي مدير، أو القواعد ما تنشراتش","Compte non admin, ou règles non publiées","Not an admin account, or rules not published"]};
+err:["خطأ","Erreur","Error"],
+exists:["هاد الإيميل ديجا مستخدم","Cet e-mail est déjà utilisé","This email is already in use"],
+oldpw:["الإيميل ديجا كاين بكلمة مرور أخرى. دخّل القديمة، ولا مسحو من Firebase Authentication","E-mail déjà créé avec un autre mot de passe. Saisissez l’ancien ou supprimez-le dans Firebase Authentication","Email exists with another password. Enter the old one or delete it in Firebase Authentication"],
+back2:["ترجع الحساب","Compte restauré","Account restored"],no403:["هاد الحساب ماشي مدير، أو القواعد ما تنشراتش","Compte non admin, ou règles non publiées","Not an admin account, or rules not published"]};
 function t(k){return T[k][{ar:0,fr:1,en:2}[lang]||0]}
 function $(i){return document.getElementById(i)}
 function say(t){$("msg").textContent=t}
@@ -147,7 +149,7 @@ async function post(url,body){
 }
 async function api(path,opt){
   opt=opt||{};
-  if(ref){var t=await post("https://securetoken.googleapis.com/v1/token",{grant_type:"refresh_token",refresh_token:ref});tok=t.id_token;ref=t.refresh_token}
+  if(ref){var t=await post("https://securetoken.googleapis.com/v1/token",{grant_type:"refresh_token",refresh_token:ref});tok=t.id_token;ref=t.refresh_token;setTime(tok)}
   opt.headers={Authorization:"Bearer "+tok,"Content-Type":"application/json"};opt.cache="no-store";
   var r=await fetch(DB+path,opt);
   if(!r.ok&&r.status!==404)throw new Error(r.status);
@@ -163,7 +165,6 @@ function id(d){return d.name.split("/").pop()}
 function dayOf(iso){return iso?Math.floor(Date.parse(iso)/864e5):today()}
 async function load(){
   var docs=await all("users"),prof=await all("profiles"),bl=await all("blocked"),map={};
-  for(var d of docs){try{var o=JSON.parse(d.fields.data.stringValue);for(var i=1;i<(o.parts||1);i++){var q=await api("users/"+id(d)+"/parts/p"+i);o.items=o.items.concat(JSON.parse(q.fields.data.stringValue))}d.fields.data.stringValue=JSON.stringify(o)}catch(e){throw e}}
   function get(i){return map[i]||(map[i]={id:i,email:"",items:[],blocked:false,start:null,made:null,deleted:false})}
   prof.forEach(function(d){var u=get(id(d)),f=d.fields||{};u.email=f.email?f.email.stringValue:"";u.made=d.createTime;if(f.start)u.start=+f.start.integerValue});
   docs.forEach(function(d){var u=get(id(d));u.made=u.made||d.createTime;try{u.items=JSON.parse(d.fields.data.stringValue).items||[]}catch(e){}});
@@ -172,7 +173,14 @@ async function load(){
   users=every.filter(function(u){return !u.deleted});gone=every.filter(function(u){return u.deleted&&!u.purged});
   view("home");list();trash();
 }
-function today(){var d=new Date();return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)}
+/* الوقت من سيرفر Google وليس من تاريخ الهاتف */
+var srv=null,srvAt=0;
+function now(){return srv===null?Date.now():srv+(performance.now()-srvAt)}
+function setTime(tk){
+  try{var t=JSON.parse(atob(tk.split(".")[1].replace(/-/g,"+").replace(/_/g,"/"))).iat*1000;
+    if(t&&(srv===null||t>now())){srv=t;srvAt=performance.now()}}catch(e){}
+}
+function today(){var d=new Date(now());return Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/864e5)}
 function red(x){return today()-x.s>=85||today()-(x.d===undefined?x.s:x.d)>=365}
 function days(u){return Math.max(0,today()-u.start)}
 function name(u){return u.email||u.id}
@@ -188,7 +196,6 @@ function remove(u){ask(t("qdel")+" "+name(u)+(lang==="ar"?" ؟":" ?"),async func
   await load();say(t("done"));
 })}
 function purge(u){ask(t("qpurge")+" "+name(u)+(lang==="ar"?" ؟":" ?"),async function(){
-  for(var x of await all("users/"+u.id+"/parts"))await api("users/"+u.id+"/parts/"+id(x),{method:"DELETE"});
   await api("users/"+u.id,{method:"DELETE"});await api("profiles/"+u.id,{method:"DELETE"});
   await api("blocked/"+u.id,{method:"PATCH",body:JSON.stringify({fields:{on:{booleanValue:true},deleted:{booleanValue:true},wiped:{booleanValue:true}}})});
   await load();view("set");say(t("done"));
@@ -254,12 +261,24 @@ function show(){
 }
 $("go").onclick=run(async function(){
   var j=await post(AUTH+"signInWithPassword",{email:$("em").value.trim(),password:$("pw").value,returnSecureToken:true});
-  tok=j.idToken;ref=j.refreshToken;await load();$("pw").value="";
+  tok=j.idToken;ref=j.refreshToken;setTime(tok);await load();$("pw").value="";
 });
 $("add").onclick=run(async function(){
-  var em=$("nem").value.trim(),j=await post(AUTH+"signUp",{email:em,password:$("npw").value,returnSecureToken:true});
-  await api("profiles/"+j.localId,{method:"PATCH",body:JSON.stringify({fields:{email:{stringValue:em},start:{integerValue:String(today())}}})});
-  $("nem").value=$("npw").value="";await load();say(t("added")+": "+em);
+  var em=$("nem").value.trim(),pw=$("npw").value,j,old=false;
+  if(em.toLowerCase()===$("em").value.trim().toLowerCase())return say(t("exists"));
+  try{j=await post(AUTH+"signUp",{email:em,password:pw,returnSecureToken:true})}
+  catch(e){
+    if(e.message!=="EMAIL_EXISTS")throw e;
+    try{j=await post(AUTH+"signInWithPassword",{email:em,password:pw,returnSecureToken:true})}
+    catch(x){if(/INVALID_LOGIN_CREDENTIALS|INVALID_PASSWORD/.test(x.message))return say(t("oldpw"));throw x}
+    old=true;await load();
+    if(users.some(function(u){return u.id===j.localId&&u.email}))return say(t("exists")+": "+em);
+  }
+  /* a deleted (not purged) account keeps its data and start date */
+  if(!(old&&gone.some(function(u){return u.id===j.localId&&u.email})))
+    await api("profiles/"+j.localId,{method:"PATCH",body:JSON.stringify({fields:{email:{stringValue:em},start:{integerValue:String(today())}}})});
+  if(old)await api("blocked/"+j.localId,{method:"DELETE"});
+  $("nem").value=$("npw").value="";await load();say(t(old?"back2":"added")+": "+em);
 });
 $("blk").onclick=run(async function(){
   if(cur.blocked)await api("blocked/"+cur.id,{method:"DELETE"});
