@@ -163,6 +163,7 @@ function id(d){return d.name.split("/").pop()}
 function dayOf(iso){return iso?Math.floor(Date.parse(iso)/864e5):today()}
 async function load(){
   var docs=await all("users"),prof=await all("profiles"),bl=await all("blocked"),map={};
+  for(var d of docs){try{var o=JSON.parse(d.fields.data.stringValue);for(var i=1;i<(o.parts||1);i++){var q=await api("users/"+id(d)+"/parts/p"+i);o.items=o.items.concat(JSON.parse(q.fields.data.stringValue))}d.fields.data.stringValue=JSON.stringify(o)}catch(e){throw e}}
   function get(i){return map[i]||(map[i]={id:i,email:"",items:[],blocked:false,start:null,made:null,deleted:false})}
   prof.forEach(function(d){var u=get(id(d)),f=d.fields||{};u.email=f.email?f.email.stringValue:"";u.made=d.createTime;if(f.start)u.start=+f.start.integerValue});
   docs.forEach(function(d){var u=get(id(d));u.made=u.made||d.createTime;try{u.items=JSON.parse(d.fields.data.stringValue).items||[]}catch(e){}});
@@ -187,6 +188,7 @@ function remove(u){ask(t("qdel")+" "+name(u)+(lang==="ar"?" ؟":" ?"),async func
   await load();say(t("done"));
 })}
 function purge(u){ask(t("qpurge")+" "+name(u)+(lang==="ar"?" ؟":" ?"),async function(){
+  for(var x of await all("users/"+u.id+"/parts"))await api("users/"+u.id+"/parts/"+id(x),{method:"DELETE"});
   await api("users/"+u.id,{method:"DELETE"});await api("profiles/"+u.id,{method:"DELETE"});
   await api("blocked/"+u.id,{method:"PATCH",body:JSON.stringify({fields:{on:{booleanValue:true},deleted:{booleanValue:true},wiped:{booleanValue:true}}})});
   await load();view("set");say(t("done"));
